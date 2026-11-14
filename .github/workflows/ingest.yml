@@ -44,6 +44,9 @@ jobs:
           ARGS="--months-back ${{ inputs.months_back || '2' }} --from ${{ inputs.since || '2024-01' }}"
           if [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
           python -m app.cli ingest $ARGS
+      - name: Recalcular recomendaciones de cada usuario
+        continue-on-error: true  # si falla, la API las calcula al vuelo; no debe frenar las alertas
+        run: cd backend && python -m app.cli precompute-recs
       - name: Alertas por correo
         run: cd backend && python -m app.cli alerts
       - name: Limpiar métricas de uso viejas (90 días)

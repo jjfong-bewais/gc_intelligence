@@ -111,6 +111,15 @@ export function fromSaved(raw: any): Filters {
   return f as Filters;
 }
 
+/** Lee los filtros recordados de una vista sin usar el hook (p. ej. para pedir datos por adelantado). */
+export function loadViewFilters(view: string): Filters {
+  try {
+    const raw = localStorage.getItem(`gc.filters.${view}`);
+    if (raw) return JSON.parse(raw);
+  } catch { /* almacenamiento no disponible */ }
+  return {};
+}
+
 /** Filtros de una vista, recordados en el navegador. */
 export function useViewFilters(view: string, initial: Filters = {}): [Filters, (f: Filters) => void] {
   const key = `gc.filters.${view}`;

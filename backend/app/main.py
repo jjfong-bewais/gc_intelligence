@@ -12,9 +12,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import settings
+from .db import engine
 from .routers import auth, buyers, insights, metrics, misc, suppliers, tenders, users, workspace
 from .schema import init_db
-from .services import usage
+from .services import open_index, timing, usage
 from .services.users import UserError
 
 log = logging.getLogger("uvicorn.error")  # sale en los logs de Fly
@@ -24,6 +25,7 @@ def _init_db_background() -> None:
     try:
         init_db(heavy=False)  # idempotente; rellenos e índices grandes los hace la ingesta (CLI)
         log.info("init_db listo")
+        open_index.index.kick()  # matriz de vigentes en memoria, lista antes de la primera petición
     except Exception:  # la base puede estar despertando (Neon); el healthcheck lo mostrará
         log.exception("init_db falló")
 
@@ -40,6 +42,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="GC Intelligence", version=__version__, lifespan=lifespan)
 app.add_middleware(usage.UsageMiddleware)
+app.add_middleware(timing.TimingMiddleware)  # el último en añadirse es el más externo
+timing.install(engine)
 if settings.cors_list:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])

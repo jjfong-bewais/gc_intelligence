@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     metrics_tz_offset: int = -6  # horas respecto a UTC para agrupar por día/hora (Guatemala no tiene horario de verano)
     usage_retention_days: int = 90  # los eventos de uso más viejos se eliminan (comando prune-usage)
 
+    # Rendimiento
+    server_timing: bool = True  # encabezado Server-Timing en /api/v1 (ver docs/RENDIMIENTO.md)
+    reference_cache_seconds: int = 600  # caché en memoria de la mediana por clase UNSPSC (0 = sin caché)
+    open_index_ttl_seconds: int = 60  # cada cuánto revisar si hay concursos vigentes nuevos para el índice en memoria
+    recs_max_age_hours: int = 24  # antigüedad máxima de las recomendaciones precalculadas por usuario
+    recs_store_size: int = 200  # cuántas recomendaciones guardar por usuario al precalcular
+
     # Frontend compilado servido por la API (útil en la demo local)
     frontend_dist: str = str(REPO_ROOT / "frontend" / "dist")
 

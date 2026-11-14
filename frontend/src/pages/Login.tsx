@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 
 export default function Login() {
@@ -8,6 +8,8 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // Despierta la API y la base mientras la persona escribe, para que su primera pantalla ya esté lista.
+  useEffect(() => { api("/warmup").catch(() => { /* solo es una ayuda */ }); }, []);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setErr("");

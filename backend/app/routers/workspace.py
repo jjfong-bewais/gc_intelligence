@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ..config import settings
 from ..db import get_conn, utcnow
+from ..services import rec_store
 from ..models import (alert_delivery, alert_sent, favorite, feedback, inventory_item, org_supplier, party, saved_search, tender)
 from ..services.history import org_history
 from ..permissions import Perm, require
@@ -79,6 +80,7 @@ def add_nit(body: NitBody, user=Depends(current_user), conn=Depends(get_conn)):
                                                                 org_supplier.c.supplier_id == sid)).first():
         raise HTTPException(409, "Ese NIT ya está en tu lista")
     conn.execute(sa.insert(org_supplier).values(org_id=user["org_id"], supplier_id=sid, label=lbl))
+    rec_store.invalidate_org(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -92,6 +94,7 @@ def update_nit(nit: str, body: NitBody, user=Depends(current_user), conn=Depends
             org_supplier.c.org_id == user["org_id"], org_supplier.c.supplier_id == new)).first():
         raise HTTPException(409, "Ese NIT ya está en tu lista")
     conn.execute(sa.update(org_supplier).where(*where).values(supplier_id=new, label=lbl))
+    rec_store.invalidate_org(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -99,6 +102,7 @@ def update_nit(nit: str, body: NitBody, user=Depends(current_user), conn=Depends
 def delete_nit(nit: str, user=Depends(current_user), conn=Depends(get_conn)):
     conn.execute(sa.delete(org_supplier).where(org_supplier.c.org_id == user["org_id"],
                                                org_supplier.c.supplier_id == norm_nit(nit)))
+    rec_store.invalidate_org(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -111,6 +115,7 @@ def set_nits(body: Nits, user=Depends(current_user), conn=Depends(get_conn)):
     conn.execute(sa.delete(org_supplier).where(org_supplier.c.org_id == user["org_id"]))
     if ids:
         conn.execute(sa.insert(org_supplier), [{"org_id": user["org_id"], "supplier_id": s, "label": keep.get(s, "")} for s in ids])
+    rec_store.invalidate_org(conn, user["org_id"])
     return {"supplier_ids": ids}
 
 
@@ -172,6 +177,7 @@ class FbBody(BaseModel):
 
 
 def save_feedback(conn, user_id: int, ocid: str, signal: int, reason: str = "", context: str = "") -> None:
+    rec_store.invalidate_user(conn, user_id)  # el perfil cambia: sus recomendaciones precalculadas ya no valen
     if signal == 0:
         conn.execute(sa.delete(feedback).where(feedback.c.user_id == user_id, feedback.c.ocid == ocid))
         return

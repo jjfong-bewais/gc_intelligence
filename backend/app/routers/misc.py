@@ -14,6 +14,7 @@ from ..security import current_user, read_link
 from ..services import usage
 from ..services.alerts import run_all
 from ..services.embeddings import embed_pending
+from ..services.open_index import index
 from ..services.search import FACET_COLUMNS, NONE_VALUE, accepting_cond, open_cond
 from ..services.text import normalize
 from .workspace import save_feedback
@@ -25,6 +26,15 @@ router = APIRouter(tags=["misc"])
 def health(conn=Depends(get_conn)):
     conn.execute(sa.text("select 1"))
     return {"ok": True, "mode": settings.gc_mode}
+
+
+@router.get("/warmup")
+def warmup(conn=Depends(get_conn)):
+    """Sin sesión. Lo llama la pantalla de login: despierta la API y la base (Neon) y arranca la carga del
+    índice de vigentes mientras la persona escribe su contraseña, de modo que su primera pantalla ya esté lista."""
+    conn.execute(sa.text("select 1"))
+    index.get(conn, block=False)
+    return {"ok": True, "index_ready": index.ready}
 
 
 @router.get("/catalogs/classes")

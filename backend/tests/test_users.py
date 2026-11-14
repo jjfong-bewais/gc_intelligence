@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 API = "/api/v1"
-PUBLIC = {f"{API}/health", f"{API}/auth/login", f"{API}/auth/logout", f"{API}/links/{{kind}}"}
+PUBLIC = {f"{API}/health", f"{API}/warmup", f"{API}/auth/login", f"{API}/auth/logout", f"{API}/links/{{kind}}"}
 
 
 def _outbox_password(email: str) -> str:

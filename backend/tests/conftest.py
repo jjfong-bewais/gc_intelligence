@@ -8,6 +8,7 @@ os.environ["GC_MODE"] = "demo"
 os.environ["MAIL_PROVIDER"] = "file"
 os.environ["OUTBOX_DIR"] = f"{_tmp}/outbox"
 os.environ["EMBEDDINGS_PROVIDER"] = "local"
+os.environ["REFERENCE_CACHE_SECONDS"] = "0"  # las pruebas modifican datos: sin caché de referencias
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

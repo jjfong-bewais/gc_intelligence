@@ -7,10 +7,12 @@ from collections import Counter
 import numpy as np
 import sqlalchemy as sa
 
-from ..db import utcnow
+from ..db import IS_PG, utcnow
 from ..models import award, bid, feedback, inventory_item, tender, tender_item
+from . import open_index
 from .search import open_cond
 from .text import unspsc_class
+from .timing import span
 from .vectors import fetch_vectors, vector_search
 
 HALF_LIFE_DAYS = 180.0
@@ -69,8 +71,70 @@ def recommend_open(
     conn: sa.Connection, profile: dict, k: int = 30, exclude: set[str] | None = None, per_vector: int = 40,
     conds: list | None = None, base=None,
 ) -> list[dict]:
-    """Candidatos vigentes por vecindad con el perfil; el score es la mejor similitud ponderada.
-    `conds`: filtros duros adicionales; `base`: condición de vigencia (por defecto Vigente)."""
+    """Concursos vigentes parecidos al perfil; el score es la mejor similitud ponderada.
+    `conds`: filtros duros adicionales; `base`: condición de vigencia (por defecto Vigente).
+
+    Camino rápido: matriz de vigentes en memoria (exacto, ~ms). Respaldo: una búsqueda vectorial en la base por
+    cada vector del perfil (si el índice aún no cargó, o `base` es una condición distinta de «Vigente»)."""
+    if base is None and profile["vectors"]:
+        snap = open_index.index.get(conn, block=not IS_PG)
+        if snap is not None:
+            with span("matriz"):
+                return _recommend_matrix(conn, snap, profile, k, exclude, conds)
+    with span("ann"):
+        return _recommend_ann(conn, profile, k, exclude, per_vector, conds, base)
+
+
+def _recommend_matrix(conn: sa.Connection, snap: open_index.Snapshot, profile: dict, k: int,
+                      exclude: set[str] | None, conds: list | None) -> list[dict]:
+    n = len(snap.ids)
+    if n == 0 or not profile["vectors"]:
+        return []
+    exclude = (exclude or set()) | set(profile["negatives"])
+    wmax = max((w for _, w, _, _ in profile["vectors"]), default=1.0) or 1.0
+    pv = np.stack([v for v, _, _, _ in profile["vectors"]]).astype(np.float32, copy=False)
+    factor = np.array([0.7 + 0.3 * (w / wmax) for _, w, _, _ in profile["vectors"]], dtype=np.float32)
+    sims = snap.mat @ pv.T  # (N, perfil)
+    weighted = sims * factor
+    best_j = weighted.argmax(axis=1)
+    rows = np.arange(n)
+    score = weighted[rows, best_j]
+    sim = sims[rows, best_j]
+    if profile["negatives"]:
+        neg = fetch_vectors(conn, tender, tender.c.ocid, profile["negatives"])
+        if neg:
+            pen = (snap.mat @ np.stack(list(neg.values())).T).max(axis=1)
+            score = score - 0.4 * np.maximum(0.0, pen - 0.4)  # penaliza vecindad de lo descartado
+    my_classes = profile["classes"]
+    if my_classes:
+        score = score + 0.03 * np.fromiter((1.0 if c and my_classes.get(c) else 0.0 for c in snap.classes), dtype=np.float32, count=n)
+    allowed = np.ones(n, dtype=bool)
+    if conds:
+        allowed[:] = False
+        ok = [snap.pos[o] for o in conn.execute(sa.select(tender.c.ocid).where(open_cond(), *conds)).scalars() if o in snap.pos]
+        allowed[ok] = True
+    for o in exclude:
+        i = snap.pos.get(o)
+        if i is not None:
+            allowed[i] = False
+    cand = np.flatnonzero(allowed)
+    if cand.size == 0:
+        return []
+    top = cand[np.argsort(-score[cand])[:k]]
+    top_score = float(score[top[0]])
+    out = []
+    for i in top:
+        _, _, origin, (title, nog, _cls) = profile["vectors"][int(best_j[i])]
+        s = float(score[i])
+        out.append({"ocid": snap.ids[i], "score": round(max(s, 0.0) / top_score, 3) if top_score > 0 else 0.0,
+                    "sim": float(sim[i]), "reason": f"Parecido a «{title[:70]}» (NOG {nog}) que {origin}"})
+    return out
+
+
+def _recommend_ann(
+    conn: sa.Connection, profile: dict, k: int, exclude: set[str] | None, per_vector: int,
+    conds: list | None, base,
+) -> list[dict]:
     exclude = (exclude or set()) | set(profile["negatives"])
     wmax = max((w for _, w, _, _ in profile["vectors"]), default=1.0) or 1.0
     where = [open_cond() if base is None else base, *(conds or [])]

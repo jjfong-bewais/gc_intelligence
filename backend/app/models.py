@@ -67,6 +67,24 @@ feedback = sa.Table(
     _ts("created_at", default=utcnow),
 )
 
+user_rec_meta = sa.Table(  # una fila por usuario: cuándo se precalcularon sus recomendaciones
+    "user_rec_meta", metadata,
+    sa.Column("user_id", sa.Integer, primary_key=True),
+    sa.Column("profile_size", sa.Integer, nullable=False, default=0),
+    sa.Column("n_stored", sa.Integer, nullable=False, default=0),
+    _ts("computed_at", nullable=False, default=utcnow),
+)
+
+user_recommendation = sa.Table(  # top-N de recomendaciones vigentes por usuario (sin filtros ni favoritos)
+    "user_recommendation", metadata,
+    sa.Column("user_id", sa.Integer, primary_key=True),
+    sa.Column("ocid", sa.String(40), primary_key=True),
+    sa.Column("rank", sa.Integer, nullable=False),
+    sa.Column("score", sa.Float, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False, default=""),
+    sa.Index("ix_user_rec_rank", "user_id", "rank"),
+)
+
 saved_search = sa.Table(
     "saved_search", metadata,
     sa.Column("id", sa.Integer, primary_key=True),

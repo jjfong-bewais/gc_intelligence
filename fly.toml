@@ -21,7 +21,9 @@ primary_region = 'iad'
   force_https = true
   auto_stop_machines = 'stop'
   auto_start_machines = true
-  min_machines_running = 0
+  # Una máquina siempre encendida: evita el arranque en frío (Python + numpy + conexión + matriz de vigentes en
+  # memoria) en la primera visita. Costo aprox. US$2-4/mes. Con 0 la primera petición espera varios segundos.
+  min_machines_running = 1
 
   [[http_service.checks]]
     interval = '30s'

@@ -1,6 +1,8 @@
 """Búsqueda por vecinos más cercanos: pgvector en Postgres, fuerza bruta (numpy) en SQLite."""
 from __future__ import annotations
 
+import weakref
+
 import numpy as np
 import sqlalchemy as sa
 
@@ -8,19 +10,41 @@ from ..config import settings
 from ..db import Vec
 
 MAX_BRUTE_ROWS = 200_000
+
+# Parámetros de pgvector para búsquedas filtradas (iterative_scan existe desde pgvector 0.8).
+_PG_SETTINGS = (("hnsw.iterative_scan", "relaxed_order"), ("hnsw.ef_search", "100"))
 _GUC_OK: dict[str, bool] = {}
+_CFG_KEY = "_gc_vec_cfg"
 
 
-def _set_guc(conn: sa.Connection, name: str, value: str) -> None:
-    """Ajusta un parámetro de pgvector si existe en esta versión (iterative_scan: >= 0.8)."""
-    if _GUC_OK.get(name) is False:
-        return
+def _probe_guc(conn: sa.Connection, name: str, value: str) -> None:
+    """Primera vez: prueba si esta versión de pgvector conoce el parámetro (y lo deja aplicado)."""
     try:
         with conn.begin_nested():
             conn.execute(sa.text("SELECT set_config(:n, :v, true)"), {"n": name, "v": value})
         _GUC_OK[name] = True
     except Exception:
         _GUC_OK[name] = False
+
+
+def _configure_pg(conn: sa.Connection) -> None:
+    """Aplica los parámetros HNSW UNA vez por transacción (antes: 2 SAVEPOINT + set_config por búsqueda,
+    ~7 viajes a la base por cada vector del perfil). `set_config(..., true)` dura lo que la transacción."""
+    tx = conn.get_transaction()
+    ref = conn.info.get(_CFG_KEY)
+    if tx is not None and ref is not None and ref() is tx:
+        return
+    unknown = [(n, v) for n, v in _PG_SETTINGS if n not in _GUC_OK]
+    for n, v in unknown:
+        _probe_guc(conn, n, v)
+    if not unknown:
+        ok = [(n, v) for n, v in _PG_SETTINGS if _GUC_OK.get(n)]
+        if ok:
+            sql = "SELECT " + ", ".join(f"set_config(:n{i}, :v{i}, true)" for i in range(len(ok)))
+            conn.execute(sa.text(sql), {k: x for i, (n, v) in enumerate(ok) for k, x in ((f"n{i}", n), (f"v{i}", v))})
+    tx = conn.get_transaction()
+    if tx is not None:
+        conn.info[_CFG_KEY] = weakref.ref(tx)
 
 
 def _qvec(vec: np.ndarray):
@@ -35,8 +59,7 @@ def vector_search(
     emb = table.c.embedding
     if conn.dialect.name == "postgresql":
         dist = emb.op("<=>", return_type=sa.Float)(_qvec(q))
-        _set_guc(conn, "hnsw.iterative_scan", "relaxed_order")
-        _set_guc(conn, "hnsw.ef_search", "100")
+        _configure_pg(conn)
         rows = conn.execute(
             sa.select(key, dist.label("d")).where(emb.is_not(None), *conds).order_by(dist).limit(k)
         ).all()

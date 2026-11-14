@@ -43,6 +43,11 @@ Primera carga: Actions → "Ingesta y alertas" → Run workflow con `months_back
 Verifica tu dominio y usa un remitente de ese dominio en `MAIL_FROM`.
 
 ## Notas
+- **Región de Neon = región de Fly.** `fly.toml` usa `primary_region = 'iad'` (Virginia): crea el proyecto Neon en `AWS US East 1 (N. Virginia)`. Con regiones distintas cada consulta paga 10–15 ms de red. Se cambia al crear el proyecto (o migrando con `pg_dump`); no se puede mover después.
+- **Arranque en frío:** `fly.toml` mantiene `min_machines_running = 1` (~US$2–4/mes) para que la primera visita no espere el arranque de la máquina. Si prefieres ahorrar, ponlo en 0 y acepta que la primera petición tarde varios segundos.
+- **Neon suspende tras ~5 min sin uso** (plan gratuito). La pantalla de login llama a `GET /api/v1/warmup`, que despierta la base mientras la persona escribe su contraseña. No pongas un chequeo de salud que toque la base cada 30 s: mantendría a Neon despierto todo el día y consumiría horas de cómputo.
+- **Recomendaciones precalculadas:** el workflow diario corre `python -m app.cli precompute-recs` tras la ingesta. Las tablas nuevas (`user_recommendation`, `user_rec_meta`) se crean solas al arrancar.
+- **Medir:** ver [RENDIMIENTO.md](RENDIMIENTO.md). `fly ssh console -C "python -m app.cli bench-recs"` mide dentro de Fly.
 - Neon duerme tras inactividad: la primera petición puede tardar ~1 s (la app usa `pool_pre_ping`).
 - `PGVECTOR_TYPE=halfvec` (mitad de espacio) requiere pgvector ≥ 0.7 y **no está probado**; el predeterminado `vector` sí.
 - Cambiar de proveedor/dimensión de embeddings requiere recalcularlos (`EMBEDDING_DIM`; vaciar columnas y `python -m app.cli embed`).

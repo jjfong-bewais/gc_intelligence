@@ -4,6 +4,8 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "reac
 import { api } from "./api";
 import { Perm, RequirePerm } from "./auth";
 import { IconSearch } from "./components/icons";
+import { clearCache } from "./persist";
+import { prefetchRoute } from "./queries";
 import { useTelemetry } from "./telemetry";
 import Alerts from "./pages/Alerts";
 import ChangePassword from "./pages/ChangePassword";
@@ -60,7 +62,7 @@ export default function App() {
   if (me.isLoading) return <div className="flex min-h-screen items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-stone-200 border-t-zinc-900" aria-label="Cargando" /></div>;
   if (!me.data) return <Login />;
   const u = me.data;
-  const logout = async () => { await api("/auth/logout", { method: "POST" }); qc.clear(); nav("/"); location.reload(); };
+  const logout = async () => { await api("/auth/logout", { method: "POST" }); qc.clear(); clearCache(); nav("/"); location.reload(); };
   if (u.must_change_password) return <ChangePassword onLogout={logout} />;
   const initials = String(u.org_name ?? u.email ?? "?").split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -76,7 +78,7 @@ export default function App() {
           <NavLink to="/" aria-label="Inicio"><Logo /></NavLink>
           <nav aria-label="Principal" className="ml-4 hidden items-center gap-1 md:flex">
             {allowed(MAIN).map(([to, label]) => (
-              <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `topnav-link ${isActive ? "is-active" : ""}`}>{label}</NavLink>
+              <NavLink key={to} to={to} end={to === "/"} onMouseEnter={() => prefetchRoute(qc, to)} onFocus={() => prefetchRoute(qc, to)} className={({ isActive }) => `topnav-link ${isActive ? "is-active" : ""}`}>{label}</NavLink>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2">

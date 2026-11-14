@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ReactNode, createContext, useCallback, useContext, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
+import { prefetchRoute } from "../queries";
 
 export const Page = ({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) => (
   <div className="flex flex-col gap-6">
@@ -128,10 +130,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
 /** Pestañas de navegación entre pantallas hermanas. */
 export function TabNav({ tabs }: { tabs: readonly (readonly [to: string, label: string])[] }) {
+  const qc = useQueryClient();
   return (
     <nav className="tabs" aria-label="Secciones">
       {tabs.map(([to, label]) => (
-        <NavLink key={to} to={to} end className={({ isActive }) => `tab ${isActive ? "is-active" : ""}`}>{label}</NavLink>
+        <NavLink key={to} to={to} end onMouseEnter={() => prefetchRoute(qc, to)} onFocus={() => prefetchRoute(qc, to)} className={({ isActive }) => `tab ${isActive ? "is-active" : ""}`}>{label}</NavLink>
       ))}
     </nav>
   );

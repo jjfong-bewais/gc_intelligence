@@ -32,6 +32,13 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--limit", type=int)
     a = sub.add_parser("alerts", help="envía alertas pendientes")
     a.add_argument("--force", action="store_true")
+    sub.add_parser("precompute-recs", help="recalcula las recomendaciones guardadas de todos los usuarios activos")
+    b = sub.add_parser("bench-recs", help="mide «Para ti» por fases (consultas y ms); ver docs/RENDIMIENTO.md")
+    b.add_argument("--user", help="correo del usuario (por defecto, el primero con NIT)")
+    b.add_argument("-n", "--repeat", type=int, default=3, help="repeticiones por fase (mediana)")
+    b.add_argument("-k", type=int, default=40, help="cuántas recomendaciones pedir")
+    b.add_argument("--explain", action="store_true", help="EXPLAIN ANALYZE de una búsqueda vectorial (solo Postgres)")
+    b.add_argument("--store", action="store_true", help="mide también lo guardado por usuario (ESCRIBE en la base)")
     pu = sub.add_parser("prune-usage", help="borra eventos de uso más viejos que USAGE_RETENTION_DAYS (90)")
     pu.add_argument("--days", type=int)
     a = ap.parse_args(argv)
@@ -72,6 +79,13 @@ def main(argv: list[str] | None = None) -> int:
         from .services.embeddings import embed_pending
         with engine.begin() as c:
             print(embed_pending(c, a.limit))
+    elif a.cmd == "bench-recs":
+        from .bench_recs import main as bench
+        return bench(a)
+    elif a.cmd == "precompute-recs":
+        from .services.rec_store import precompute_all
+        r = precompute_all()
+        return 1 if r["failed"] and not r["ok"] else 0
     elif a.cmd == "prune-usage":
         from .services.usage import prune
         with engine.begin() as c:

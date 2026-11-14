@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 
 import sqlalchemy as sa
 
+from ..config import settings
 from ..db import utcnow
 from ..models import award, favorite, feedback, tender, tender_item
 from .embeddings import embed_query
@@ -269,24 +270,77 @@ def iso(dt: datetime | None) -> str | None:
 MIN_REFERENCE = 5  # adjudicaciones mínimas para mostrar un precio de referencia
 
 
+_REF_CACHE: dict[str, tuple[float, dict | None]] = {}  # clase -> (momento, referencia o None si no alcanza el mínimo)
+_REF_EXCLUDED = ("cancelled", "unsuccessful", "withdrawn")
+
+
+def reset_reference_cache() -> None:
+    _REF_CACHE.clear()
+
+
+def _summarize_reference(rows) -> dict | None:
+    import statistics
+    if len(rows) < MIN_REFERENCE:
+        return None
+    amounts = [float(r[0]) for r in rows]
+    bidders = [r[1] for r in rows if r[1]]
+    return {"median": float(statistics.median(amounts)), "n": len(amounts),
+            "typical_bidders": round(sum(bidders) / len(bidders), 1) if bidders else None}
+
+
+def _reference_rows_prefix(conn: sa.Connection, cls: str):
+    """Clases de menos de 6 dígitos (prefijo): consulta individual."""
+    return conn.execute(
+        sa.select(sa.func.sum(award.c.amount), tender.c.n_tenderers)
+        .select_from(award.join(tender, tender.c.ocid == award.c.ocid))
+        .where(tender.c.unspsc_main.like(f"{cls}%"), award.c.amount.is_not(None), award.c.amount > 0,
+               sa.func.lower(sa.func.coalesce(award.c.status, "")).not_in(_REF_EXCLUDED))
+        .group_by(award.c.ocid, tender.c.n_tenderers).limit(500)).all()
+
+
 def class_reference(conn: sa.Connection, classes: set[str]) -> dict[str, dict]:
     """Mediana de adjudicación y oferentes típicos por clase UNSPSC (6 dígitos).
-    Solo incluye clases con al menos MIN_REFERENCE adjudicaciones."""
-    import statistics
+    Solo incluye clases con al menos MIN_REFERENCE adjudicaciones.
+
+    Una sola consulta para todas las clases de 6 dígitos (antes: una por clase, cada una recorriendo el histórico)
+    y caché en memoria `REFERENCE_CACHE_SECONDS`: el dato solo cambia con la ingesta diaria."""
+    import time
+    ttl = settings.reference_cache_seconds
+    now = time.monotonic()
     out: dict[str, dict] = {}
+    missing: list[str] = []
     for cls in {c for c in classes if c}:
-        rows = conn.execute(
-            sa.select(sa.func.sum(award.c.amount), tender.c.n_tenderers)
+        hit = _REF_CACHE.get(cls) if ttl > 0 else None
+        if hit is not None and now - hit[0] < ttl:
+            if hit[1]:
+                out[cls] = hit[1]
+        else:
+            missing.append(cls)
+    full = [c for c in missing if len(c) == 6]
+    found: dict[str, dict | None] = {}
+    if full:
+        cls_col = sa.func.substr(tender.c.unspsc_main, 1, 6)
+        per_award = (
+            sa.select(cls_col.label("cls"), award.c.ocid.label("ocid"), sa.func.sum(award.c.amount).label("amt"),
+                      tender.c.n_tenderers.label("nt"))
             .select_from(award.join(tender, tender.c.ocid == award.c.ocid))
-            .where(tender.c.unspsc_main.like(f"{cls}%"), award.c.amount.is_not(None), award.c.amount > 0,
-                   sa.func.lower(sa.func.coalesce(award.c.status, "")).not_in(("cancelled", "unsuccessful", "withdrawn")))
-            .group_by(award.c.ocid, tender.c.n_tenderers).limit(500)).all()
-        if len(rows) < MIN_REFERENCE:
-            continue
-        amounts = [float(r[0]) for r in rows]
-        bidders = [r[1] for r in rows if r[1]]
-        out[cls] = {"median": float(statistics.median(amounts)), "n": len(amounts),
-                    "typical_bidders": round(sum(bidders) / len(bidders), 1) if bidders else None}
+            .where(cls_col.in_(full), award.c.amount.is_not(None), award.c.amount > 0,
+                   sa.func.lower(sa.func.coalesce(award.c.status, "")).not_in(_REF_EXCLUDED))
+            .group_by(cls_col, award.c.ocid, tender.c.n_tenderers)).subquery()
+        ranked = sa.select(per_award.c.cls, per_award.c.amt, per_award.c.nt,
+                           sa.func.row_number().over(partition_by=per_award.c.cls, order_by=per_award.c.ocid).label("rn")).subquery()
+        grouped: dict[str, list] = {c: [] for c in full}
+        for c, amt, nt in conn.execute(sa.select(ranked.c.cls, ranked.c.amt, ranked.c.nt).where(ranked.c.rn <= 500)):
+            grouped[c].append((amt, nt))
+        found = {c: _summarize_reference(rows) for c, rows in grouped.items()}
+    for cls in missing:
+        if cls not in found:
+            found[cls] = _summarize_reference(_reference_rows_prefix(conn, cls))
+    for cls, ref in found.items():
+        if ttl > 0:
+            _REF_CACHE[cls] = (now, ref)
+        if ref:
+            out[cls] = ref
     return out
 
 
