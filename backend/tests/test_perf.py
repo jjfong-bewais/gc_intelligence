@@ -41,10 +41,17 @@ def fresh_index():
     open_index.index.reset()
 
 
-def _same(a, b):
-    assert [r["ocid"] for r in a] == [r["ocid"] for r in b]
-    assert np.allclose([r["score"] for r in a], [r["score"] for r in b], atol=1e-3)
-    assert [r["reason"] for r in a] == [r["reason"] for r in b]
+def _same(a, b, tol=1e-3):
+    """Mismas recomendaciones y puntajes. Tolera lo que cambia entre máquinas: numpy/BLAS suma en otro orden y
+    deja diferencias de ~1e-7 que reordenan empates casi exactos, o cambian quién entra en el último lugar."""
+    assert len(a) == len(b)
+    assert np.allclose([r["score"] for r in a], [r["score"] for r in b], atol=tol)
+    da, db = {r["ocid"]: r for r in a}, {r["ocid"]: r for r in b}
+    cut = min(r["score"] for r in a) + tol  # solo lo pegado al corte puede diferir
+    for o in da.keys() ^ db.keys():
+        assert (da.get(o) or db.get(o))["score"] <= cut, f"{o} difiere y no está en el corte"
+    for o in da.keys() & db.keys():
+        assert da[o]["reason"] == db[o]["reason"] and da[o]["score"] == pytest.approx(db[o]["score"], abs=tol)
 
 
 def test_matrix_equals_vector_search(conn, profile):
