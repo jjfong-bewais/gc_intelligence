@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { api, Tender } from "../api";
+import { useMe } from "../auth";
+import { InterestBar, InterestInfo, InterestRequest } from "../components/Interests";
 import FilterPanel, { WithFilters } from "../components/FilterPanel";
 import { IconSearch, IconX } from "../components/icons";
 import TenderCard from "../components/TenderCard";
@@ -23,11 +25,23 @@ export default function Search() {
   const [applied, setApplied] = useState(form);
   const [filters, setFiltersRaw] = useViewFilters("search", DEFAULT_FILTERS);
   const [page, setPage] = useState(0);
+  // Intereses: la URL manda (?t=… elegidos, ?perfil=no ver todos); sin nada, el filtro por defecto.
+  const [params, setParams] = useSearchParams();
+  const profileOn = !!useMe().data?.interest_profile;
+  // Una combinación guardada o un producto de Oportunidades ya son una elección: no se recortan con el perfil.
+  const [arrivedWithChoice] = useState(!!(st.combo || st.unspsc));
+  const chosen = params.getAll("t");
+  const interests: InterestRequest = !profileOn ? null : chosen.length ? chosen : params.get("perfil") === "no" ? null : "profile";
+  const setInterests = (r: InterestRequest) => {
+    setParams(r === "profile" ? new URLSearchParams() : r === null ? { perfil: "no" } : r.map((t): [string, string] => ["t", t]), { replace: true });
+    setPage(0);
+  };
 
   // Llegar desde Oportunidades / Alertas con filtros o una combinación guardada
   useEffect(() => {
     if (st.combo) setFiltersRaw(fromSaved(st.combo.filters));
     else if (st.filters || st.unspsc) setFiltersRaw({ ...(st.filters ?? filters), unspsc: st.unspsc ?? st.filters?.unspsc });
+    if (arrivedWithChoice && profileOn) setInterests(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { inputRef.current?.focus(); }, [st.focus]);
@@ -36,17 +50,21 @@ export default function Search() {
   const apply = (next: Form) => { setForm(next); setApplied(next); setPage(0); };
   const body = clean(filters);
   const res = useQuery({
-    queryKey: ["search", applied, body, page],
-    queryFn: () => api<{ total: number; items: Tender[] }>("/tenders/search", { body: { q: applied.q, mode: applied.mode, filters: body, sort: applied.sort, limit: LIMIT, offset: page * LIMIT } }),
+    queryKey: ["search", applied, body, page, interests],
+    queryFn: () => api<{ total: number; items: Tender[]; interests: InterestInfo | null }>("/tenders/search", { body: { q: applied.q, mode: applied.mode, filters: body, sort: applied.sort, limit: LIMIT, offset: page * LIMIT, interests } }),
     placeholderData: (prev) => prev,
   });
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
-  const submit = (e: FormEvent) => { e.preventDefault(); apply(form); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (form.q.trim() && chosen.length) setInterests("profile"); // un texto nuevo no se recorta con etiquetas anteriores
+    apply(form);
+  };
   const total = res.data?.total ?? 0;
   const summary = describe(filters);
 
   const panel = <FilterPanel value={filters} onChange={setFilters} q={applied.q} mode={applied.mode}
-    onLoad={(c) => apply({ ...form, q: c.q ?? "", mode: (c.mode as Mode) ?? "hybrid" })} />;
+    onLoad={(c) => { if (profileOn) setInterests(null); apply({ ...form, q: c.q ?? "", mode: (c.mode as Mode) ?? "hybrid" }); }} />;
 
   return (
     <Page title={<span className="inline-flex items-center gap-2">Concursos <HelpLink section="buscar" /></span>}>
@@ -73,6 +91,8 @@ export default function Search() {
         </div>
       </form>
 
+      {res.data?.interests && <InterestBar info={res.data.interests} searching={!!applied.q.trim()} onChange={setInterests} />}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[13px] text-stone-600">
           {res.data && <><b className="font-semibold text-zinc-900">{num(total)}</b> concurso{total === 1 ? "" : "s"} · </>}
@@ -92,7 +112,8 @@ export default function Search() {
           <div className={`list transition-opacity ${res.isFetching ? "opacity-60" : ""}`}>
             {res.data!.items.map((t) => <TenderCard key={t.ocid} t={t} context="search" />)}
           </div>
-        ) : <Empty icon={<IconSearch size={28} />}>Sin resultados. Prueba con otras palabras, el modo “Por significado” o quita algún filtro.</Empty>}
+        ) : <Empty icon={<IconSearch size={28} />} action={res.data!.interests && res.data!.interests.source !== "none"
+          ? <button type="button" className="btn mt-2" onClick={() => setInterests(null)}>Ver todos los concursos</button> : undefined}>Sin resultados. Prueba con otras palabras, el modo “Por significado” o quita algún filtro.</Empty>}
 
       {total > LIMIT && (
         <nav aria-label="Paginación" className="flex items-center justify-center gap-3">

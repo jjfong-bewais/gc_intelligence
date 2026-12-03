@@ -51,3 +51,19 @@ Verifica tu dominio y usa un remitente de ese dominio en `MAIL_FROM`.
 - Neon duerme tras inactividad: la primera petición puede tardar ~1 s (la app usa `pool_pre_ping`).
 - `PGVECTOR_TYPE=halfvec` (mitad de espacio) requiere pgvector ≥ 0.7 y **no está probado**; el predeterminado `vector` sí.
 - Cambiar de proveedor/dimensión de embeddings requiere recalcularlos (`EMBEDDING_DIM`; vaciar columnas y `python -m app.cli embed`).
+
+## Perfil de intereses (opcional, apagado por defecto)
+Palabras clave por usuario, calculadas de los concursos donde sus NIT ofertaron o ganaron, usadas como filtro por defecto en «Concursos». Sin LLM ni APIs externas (`services/keywords.py`, `services/interests.py`).
+
+**Encender, en este orden:**
+1. Revisa el espacio libre en Neon: las tablas nuevas pueden pesar tanto como `tender` + `tender_item` juntas, o más.
+2. Variable del repositorio `INTEREST_PROFILE_ENABLED=true` (Settings → Variables) y ejecuta el workflow «Ingesta y alertas»: la ingesta hace el backfill al terminar e imprime filas y tamaño de las tablas. A mano: `python -m app.cli profiles` (no lo corras dentro de Fly: recorre todo el corpus y 512 MB no alcanzan).
+3. En `fly.toml`, `INTEREST_PROFILE_ENABLED = 'true'` y despliega.
+
+**Apagar:** el mismo interruptor en ambos lugares. **Revertir la migración:** apaga, despliega la versión anterior y ejecuta `python -m app.cli profile-tables down` con la versión nueva (borra también los términos manuales y excluidos). Con la versión nueva en marcha, la API vuelve a crear las tablas vacías al arrancar.
+
+**Cuándo se recalcula:** tras cada `ingest`; al agregar, cambiar o quitar un NIT (en segundo plano, con las estadísticas del último lote); y con `python -m app.cli profiles [--user correo] [--force]`.
+
+**Costo a vigilar:** cada lote con datos nuevos vuelve a leer el texto de todos los concursos desde Neon (transferencia de salida).
+
+**Límites conocidos:** no unifica singular y plural («pañal» ≠ «pañales»); un concurso importado no aparece en el filtro hasta que termina el cálculo posterior a la ingesta; las combinaciones guardadas y las alertas no usan el perfil.

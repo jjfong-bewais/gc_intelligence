@@ -28,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--from", dest="since", help="primer mes a cargar AAAA-MM (por defecto DATA_FROM=2024-01)")
     i.add_argument("--force", action="store_true")
     i.add_argument("--no-embed", action="store_true")
+    pr = sub.add_parser("profiles", help="perfil de intereses: estadísticas globales y cálculo (backfill)")
+    pr.add_argument("--user", help="correo: calcular solo ese usuario")
+    pr.add_argument("--force", action="store_true", help="rehace las estadísticas aunque no haya datos nuevos")
+    pt = sub.add_parser("profile-tables", help="crea (up) o elimina (down) las tablas del perfil de intereses")
+    pt.add_argument("direction", choices=["up", "down"])
     e = sub.add_parser("embed", help="calcula embeddings pendientes")
     e.add_argument("--limit", type=int)
     a = sub.add_parser("alerts", help="envía alertas pendientes")
@@ -57,10 +62,16 @@ def main(argv: list[str] | None = None) -> int:
         nits = tuple(n if n.startswith("GT-NIT-") else f"GT-NIT-{n}" for n in a.nit)
         try:
             with engine.begin() as c:
-                create_user(c, email=a.email, name=a.name, company=a.org, role=a.role, password=a.password, nits=nits)
+                uid, _ = create_user(c, email=a.email, name=a.name, company=a.org, role=a.role, password=a.password,
+                                     nits=nits)
         except UserError as e:
             print(f"Error: {e}"); return 1
         print("Usuario creado")
+        from .config import settings
+        if settings.interest_profile_enabled and nits:  # usa las estadísticas del último lote
+            from .services.interests import compute_user
+            with engine.begin() as c:
+                compute_user(c, uid)
     elif a.cmd == "set-role":
         from .models import app_user
         with engine.begin() as c:
@@ -75,6 +86,40 @@ def main(argv: list[str] | None = None) -> int:
         if not a.no_embed:
             with engine.begin() as c:
                 print(embed_pending(c))
+        from .config import settings
+        if settings.interest_profile_enabled:  # datos nuevos: recalcular perfiles
+            from .services.interests import run_batch
+            try:
+                run_batch()
+            except Exception as e:  # no debe frenar recomendaciones ni alertas
+                print(f"::warning::falló el cálculo de perfiles de intereses: {e!r}")
+    elif a.cmd == "profiles":
+        from .config import settings
+        from .models import app_user
+        from .schema import init_db
+        from .services.interests import list_terms, run_batch, table_sizes
+        if not settings.interest_profile_enabled:
+            print("Perfil de intereses apagado (INTEREST_PROFILE_ENABLED=true para activarlo)")
+            return 0
+        init_db()
+        ids = None
+        if a.user:
+            with engine.connect() as c:
+                uid = c.execute(sa.select(app_user.c.id).where(app_user.c.email == a.user.strip().lower())).scalar()
+            if uid is None:
+                print("No existe ese usuario"); return 1
+            ids = [uid]
+        r = run_batch(ids, force_stats=a.force)
+        if ids:
+            with engine.connect() as c:
+                for t in list_terms(c, ids[0]):
+                    print(f"  {t['term']:40} {t['origin']:6} {t['status']:8} z={t['score']} concursos={t['n_tenders']}")
+        for name, size in table_sizes().items():
+            print(f"  {name}: {size}")
+        return 1 if r["failed"] else 0
+    elif a.cmd == "profile-tables":
+        from .schema import interest_tables
+        interest_tables(a.direction); print("OK")
     elif a.cmd == "embed":
         from .services.embeddings import embed_pending
         with engine.begin() as c:

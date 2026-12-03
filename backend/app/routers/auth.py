@@ -25,6 +25,7 @@ def public_user(conn, u: dict) -> dict:
     nits = conn.execute(sa.select(org_supplier.c.supplier_id).where(org_supplier.c.org_id == u["org_id"])).scalars().all()
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"], "org_id": u["org_id"],
             "org_name": org, "supplier_ids": list(nits), "demo": settings.gc_mode == "demo",
+            "interest_profile": settings.interest_profile_enabled,
             "permissions": permission_names(u), "must_change_password": u["must_change_password"]}
 
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -7,9 +9,9 @@ from pydantic import BaseModel
 from ..db import get_conn
 from ..models import award, bid, contract, document, favorite, feedback, tender, tender_item
 from ..permissions import Perm, require
-from ..services import usage
+from ..services import interests, usage
 from ..services.comparables import price_comparables
-from ..services.search import Filters, hydrate, iso, search_tenders
+from ..services.search import Filters, build_conds, hydrate, iso, search_tenders
 from ..services.vectors import vector_search
 
 router = APIRouter(prefix="/tenders", tags=["tenders"])
@@ -22,16 +24,22 @@ class SearchBody(BaseModel):
     sort: str = "recent"
     limit: int = 25
     offset: int = 0
+    # Perfil de intereses: null = sin filtro, "profile" = el filtro por defecto, o la lista elegida.
+    interests: Literal["profile"] | list[str] | None = None
 
 
 @router.post("/search")
 def search(body: SearchBody, request: Request, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
-    hits, total = search_tenders(conn, body.q, body.mode, Filters.from_dict(body.filters),
-                                 min(body.limit, 100), body.offset, body.sort)
+    f = Filters.from_dict(body.filters)
+    info, cond = interests.resolve_filter(conn, user["id"], body.interests, body.q)
+    extra = [*build_conds(f), cond] if cond is not None else None
+    hits, total = search_tenders(conn, body.q, body.mode, f, min(body.limit, 100), body.offset, body.sort,
+                                 extra_conds=extra)
     usage.note(request, q=body.q.strip()[:300], mode=body.mode, sort=body.sort, offset=body.offset, total=total,
                filters={k: v for k, v in body.filters.items() if v not in (None, "", [], {}, False)},
-               used_embedding=bool(body.q.strip()) and body.mode in ("semantic", "hybrid"))
-    return {"total": total, "items": hydrate(conn, hits, user["id"])}
+               used_embedding=bool(body.q.strip()) and body.mode in ("semantic", "hybrid"),
+               interests=info["source"] if info else None)
+    return {"total": total, "items": hydrate(conn, hits, user["id"]), "interests": info}
 
 
 def _by_nog(conn, nog: int) -> str:
@@ -68,7 +76,6 @@ def similar(nog: int, status: str = Query("awarded"), limit: int = 12, user=Depe
         return {"items": []}
     conds = [tender.c.ocid != ocid]
     f = Filters(status=status if status in ("open", "awarded", "evaluation", "unsuccessful") else "all")
-    from ..services.search import build_conds
     hits = vector_search(conn, tender, tender.c.ocid, vec, limit, conds + build_conds(f))
     return {"items": hydrate(conn, [{"ocid": o, "score": s, "reason": f"similitud {s:.2f}"} for o, s in hits], user["id"])}
 

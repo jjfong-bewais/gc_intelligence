@@ -3,6 +3,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { IconX } from "../components/icons";
+import { InterestsCard } from "../components/Interests";
 import { Empty, ErrorBox, Kpi, KpiStrip, Loading, Page, Segmented } from "../components/ui";
 import { PasswordForm } from "./ChangePassword";
 import { date, money, nameCase, num, sentenceCase, supplierName } from "../format";
@@ -15,6 +16,7 @@ export default function Settings({ user }: { user: any }) {
       <AccountCard user={user} />
       <PasswordCard />
       <NitsCard />
+      {user.interest_profile && user.permissions.includes("search") && <InterestsCard />}
     </Page>
   );
 }

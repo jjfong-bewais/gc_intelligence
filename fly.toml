@@ -14,6 +14,7 @@ primary_region = 'iad'
   DATA_YEAR = '2026'
   EMBEDDINGS_PROVIDER = 'openai'
   GC_MODE = 'prod'
+  INTEREST_PROFILE_ENABLED = 'true'
   MAIL_PROVIDER = 'resend'
 
 [http_service]

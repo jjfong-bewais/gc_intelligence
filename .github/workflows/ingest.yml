@@ -24,6 +24,8 @@ jobs:
       APP_URL: ${{ vars.APP_URL }}
       API_URL: ${{ vars.API_URL }}
       DATA_FROM: "2024-01"
+      # Perfil de intereses: se enciende con la variable del repo (y el mismo valor en Fly)
+      INTEREST_PROFILE_ENABLED: ${{ vars.INTEREST_PROFILE_ENABLED || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - name: Verificar secretos

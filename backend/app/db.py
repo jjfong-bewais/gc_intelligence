@@ -87,5 +87,17 @@ IS_PG = engine.dialect.name == "postgresql"
 
 def get_conn() -> Iterator[sa.Connection]:
     """Dependencia de FastAPI: una conexión con transacción por petición."""
+    hooks: list = []
     with engine.begin() as conn:
-        yield conn
+        conn.info["after_commit"] = hooks
+        try:
+            yield conn
+        finally:
+            conn.info.pop("after_commit", None)
+    for hook in hooks:  # solo si la transacción se confirmó
+        hook()
+
+
+def after_commit(conn: sa.Connection, hook) -> None:
+    """Ejecuta `hook` cuando se confirme la transacción de la petición (para tareas en segundo plano)."""
+    conn.info["after_commit"].append(hook)

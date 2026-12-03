@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .services.keywords import DOMAIN_STOPWORDS
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -62,6 +64,13 @@ class Settings(BaseSettings):
     open_index_ttl_seconds: int = 60  # cada cuánto revisar si hay concursos vigentes nuevos para el índice en memoria
     recs_max_age_hours: int = 24  # antigüedad máxima de las recomendaciones precalculadas por usuario
     recs_store_size: int = 200  # cuántas recomendaciones guardar por usuario al precalcular
+
+    # Perfil de intereses (palabras clave calculadas de los concursos del NIT). Apagado por defecto.
+    interest_profile_enabled: bool = False
+    interest_a0: float = 500.0  # fuerza del prior de Dirichlet
+    interest_top_n: int = 10  # términos automáticos por usuario
+    interest_min_df: int = 2  # se ignoran los términos presentes en menos concursos
+    interest_domain_stopwords: str = DOMAIN_STOPWORDS  # lista separada por comas
 
     # Frontend compilado servido por la API (útil en la demo local)
     frontend_dist: str = str(REPO_ROOT / "frontend" / "dist")

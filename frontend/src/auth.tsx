@@ -8,7 +8,7 @@ export type Perm = "search" | "recommendations" | "opportunities" | "favorites" 
 
 export type Me = {
   id: number; email: string; name: string; role: "member" | "admin"; org_name: string; supplier_ids: string[];
-  demo: boolean; permissions: Perm[]; must_change_password: boolean;
+  demo: boolean; permissions: Perm[]; must_change_password: boolean; interest_profile: boolean;
 };
 
 export const useMe = () => useQuery<Me>({ queryKey: ["me"], queryFn: () => api("/auth/me"), retry: false });

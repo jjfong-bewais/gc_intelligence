@@ -8,7 +8,8 @@ import sqlalchemy as sa
 
 from .config import settings
 from .db import IS_PG, engine
-from .models import metadata, tender
+from .models import interest_corpus, interest_term, metadata, tender, tender_match, term_stat
+from .services.interests import TSVECTOR_SQL
 
 log = logging.getLogger("uvicorn.error")  # sale en los logs de Fly
 
@@ -108,6 +109,7 @@ def init_db(heavy: bool = True) -> None:
             "CREATE INDEX IF NOT EXISTS ix_party_name_trgm ON party USING gin (name_norm gin_trgm_ops)",
             f"CREATE INDEX IF NOT EXISTS ix_tender_emb_hnsw ON tender USING hnsw (embedding {ops})",
             f"CREATE INDEX IF NOT EXISTS ix_item_emb_hnsw ON tender_item USING hnsw (embedding {ops})",
+            f"CREATE INDEX IF NOT EXISTS ix_tender_match_fts ON tender_match USING gin (({TSVECTOR_SQL}))",
         ]
         # CREATE INDEX IF NOT EXISTS toma un candado que bloquea escrituras aunque el índice ya
         # exista (y provoca deadlocks con la ingesta): solo se ejecuta si el índice falta.
@@ -117,6 +119,18 @@ def init_db(heavy: bool = True) -> None:
                 name = s.split("IF NOT EXISTS ")[1].split(" ")[0]
                 if name not in have:
                     conn.execute(sa.text(s))
+
+
+INTEREST_TABLES = (interest_term, term_stat, interest_corpus, tender_match)
+
+
+def interest_tables(direction: str) -> None:
+    """Migración reversible del perfil de intereses: `up` crea sus tablas e índice; `down` las elimina
+    (incluidos los términos manuales y excluidos). No toca ninguna tabla existente."""
+    if direction == "up":
+        init_db(heavy=False)
+    else:
+        metadata.drop_all(engine, tables=list(INTEREST_TABLES))
 
 
 def drop_all() -> None:

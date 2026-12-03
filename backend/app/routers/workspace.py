@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 from ..config import settings
-from ..db import get_conn, utcnow
-from ..services import rec_store
-from ..models import (alert_delivery, alert_sent, favorite, feedback, inventory_item, org_supplier, party, saved_search, tender)
+from ..db import after_commit, get_conn, utcnow
+from ..services import interests, rec_store
+from ..models import (alert_delivery, alert_sent, app_user, favorite, feedback, inventory_item, org_supplier, party, saved_search, tender)
 from ..services.history import org_history
 from ..permissions import Perm, require
 from ..security import current_user
@@ -30,6 +30,13 @@ def _need_tender(conn, ocid: str) -> None:
 
 
 # ---- NIT propios
+def _nits_changed(conn, org_id: int) -> None:
+    """Invalida lo calculado con los NIT anteriores y recalcula el perfil de intereses en segundo plano."""
+    rec_store.invalidate_org(conn, org_id)
+    uids = list(conn.execute(sa.select(app_user.c.id).where(app_user.c.org_id == org_id)).scalars())
+    after_commit(conn, lambda: interests.schedule(uids))
+
+
 class Nits(BaseModel):
     supplier_ids: list[str]
 
@@ -80,7 +87,7 @@ def add_nit(body: NitBody, user=Depends(current_user), conn=Depends(get_conn)):
                                                                 org_supplier.c.supplier_id == sid)).first():
         raise HTTPException(409, "Ese NIT ya está en tu lista")
     conn.execute(sa.insert(org_supplier).values(org_id=user["org_id"], supplier_id=sid, label=lbl))
-    rec_store.invalidate_org(conn, user["org_id"])
+    _nits_changed(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -94,7 +101,7 @@ def update_nit(nit: str, body: NitBody, user=Depends(current_user), conn=Depends
             org_supplier.c.org_id == user["org_id"], org_supplier.c.supplier_id == new)).first():
         raise HTTPException(409, "Ese NIT ya está en tu lista")
     conn.execute(sa.update(org_supplier).where(*where).values(supplier_id=new, label=lbl))
-    rec_store.invalidate_org(conn, user["org_id"])
+    _nits_changed(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -102,7 +109,7 @@ def update_nit(nit: str, body: NitBody, user=Depends(current_user), conn=Depends
 def delete_nit(nit: str, user=Depends(current_user), conn=Depends(get_conn)):
     conn.execute(sa.delete(org_supplier).where(org_supplier.c.org_id == user["org_id"],
                                                org_supplier.c.supplier_id == norm_nit(nit)))
-    rec_store.invalidate_org(conn, user["org_id"])
+    _nits_changed(conn, user["org_id"])
     return {"items": _org_nits(conn, user["org_id"])}
 
 
@@ -115,7 +122,7 @@ def set_nits(body: Nits, user=Depends(current_user), conn=Depends(get_conn)):
     conn.execute(sa.delete(org_supplier).where(org_supplier.c.org_id == user["org_id"]))
     if ids:
         conn.execute(sa.insert(org_supplier), [{"org_id": user["org_id"], "supplier_id": s, "label": keep.get(s, "")} for s in ids])
-    rec_store.invalidate_org(conn, user["org_id"])
+    _nits_changed(conn, user["org_id"])
     return {"supplier_ids": ids}
 
 

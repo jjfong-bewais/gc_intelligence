@@ -51,6 +51,7 @@ RULES: list[tuple[str, str, dict[str, str]]] = [
     ("/alerts/run", "alerts", {"POST": "run"}),
     ("/inventory", "inventory", {"GET": "view", "POST": "import", "DELETE": "clear"}),
     ("/org", "settings", _CRUD),
+    ("/profile", "settings", _CRUD),
     ("/users", "admin_users", _CRUD),
     ("/auth/login", "auth", {"POST": "login"}),
     ("/auth/logout", "auth", {"POST": "logout"}),

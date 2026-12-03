@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from ..config import settings
 from ..models import (alert_delivery, alert_sent, app_user, favorite, feedback, inventory_alert, inventory_item,
-                      org_supplier, organization, saved_search, user_rec_meta, user_recommendation)
+                      interest_term, org_supplier, organization, saved_search, user_rec_meta, user_recommendation)
 from ..permissions import ROLES, normalize_overrides
 from ..security import hash_password
 from .mailer import send_email
@@ -155,7 +155,7 @@ def delete_user(conn: sa.Connection, actor: dict, uid: int) -> None:
     user = get_user(conn, uid)
     searches = sa.select(saved_search.c.id).where(saved_search.c.user_id == uid)
     conn.execute(sa.delete(alert_delivery).where(alert_delivery.c.saved_search_id.in_(searches)))
-    for t in (alert_sent, favorite, feedback, saved_search, user_recommendation, user_rec_meta):
+    for t in (alert_sent, favorite, feedback, saved_search, user_recommendation, user_rec_meta, interest_term):
         conn.execute(sa.delete(t).where(t.c.user_id == uid))
     conn.execute(sa.delete(app_user).where(app_user.c.id == uid))
     org_id = user["org_id"]

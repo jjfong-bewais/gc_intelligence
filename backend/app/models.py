@@ -137,6 +137,43 @@ inventory_alert = sa.Table(
     _ts("sent_at", default=utcnow),
 )
 
+# ---------------------------------------------------------------- perfil de intereses (services/interests.py)
+interest_term = sa.Table(
+    "interest_term", metadata,
+    sa.Column("user_id", sa.Integer, primary_key=True),
+    sa.Column("term", sa.String(160), primary_key=True),
+    sa.Column("score", sa.Float),  # nulo en términos manuales
+    sa.Column("n_tenders", sa.Integer, nullable=False, default=0),  # concursos del NIT que lo respaldan
+    sa.Column("origin", sa.String(8), nullable=False),  # auto | manual
+    sa.Column("status", sa.String(8), nullable=False, default="active"),  # active | excluded
+    _ts("computed_at", default=utcnow),
+    sa.Column("algo_version", sa.String(16), nullable=False),
+)
+
+term_stat = sa.Table(  # en cuántos concursos aparece cada término (solo los que superan el mínimo)
+    "term_stat", metadata,
+    sa.Column("term", sa.Text, primary_key=True),
+    sa.Column("df", sa.Integer, nullable=False),
+)
+
+interest_corpus = sa.Table(  # una fila: de qué datos salen las estadísticas
+    "interest_corpus", metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("n_docs", sa.Integer, nullable=False),
+    sa.Column("total_count", sa.BigInteger, nullable=False),
+    _ts("watermark"),
+    sa.Column("signature", sa.String(60), nullable=False),
+    _ts("built_at", default=utcnow),
+)
+
+tender_match = sa.Table(  # texto normalizado (conserva ñ) sobre el que filtra el listado
+    "tender_match", metadata,
+    sa.Column("ocid", sa.String(40), primary_key=True),
+    sa.Column("body", sa.Text, nullable=False, default=""),
+    _ts("src_updated_at"),
+    sa.Column("version", sa.String(16), nullable=False),
+)
+
 # ---------------------------------------------------------------- datos OCDS
 party = sa.Table(
     "party", metadata,
