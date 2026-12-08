@@ -95,6 +95,14 @@ def test_alert_emails_and_links(client):
     r = client.get(link.replace(settings.public_api_url, ""))
     assert r.status_code == 200 and "Gracias" in r.text
     assert "inválido" in client.get("/api/v1/links/feedback?t=bad").text
+    # "Ver en la plataforma" apunta a /tenders/<nog>; los correos antiguos usaban el OCID
+    nog = int(re.search(r'/tenders/(\d+)\?src=alert', mail).group(1))
+    d = client.get(f"/api/v1/tenders/{nog}").json()
+    assert d["nog"] == nog
+    with engine.connect() as c:
+        ocid = c.execute(sa.select(tender.c.ocid).where(tender.c.nog == nog)).scalar()
+    for sub in ("", "/similar", "/price-comparables", "/competitors"):
+        assert client.get(f"/api/v1/tenders/{ocid}{sub}").status_code == 200
 
 
 def _search(client, filters, **kw):

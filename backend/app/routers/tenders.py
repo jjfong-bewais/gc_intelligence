@@ -42,18 +42,20 @@ def search(body: SearchBody, request: Request, user=Depends(require(Perm.SEARCH)
     return {"total": total, "items": hydrate(conn, hits, user["id"]), "interests": info}
 
 
-def _by_nog(conn, nog: int) -> str:
-    ocid = conn.execute(sa.select(tender.c.ocid).where(tender.c.nog == nog)).scalar()
+def _by_nog(conn, nog: str) -> str:
+    # También acepta el OCID: los correos enviados antes enlazaban a /tenders/<ocid>.
+    cond = tender.c.nog == int(nog) if nog.isdecimal() else tender.c.ocid == nog
+    ocid = conn.execute(sa.select(tender.c.ocid).where(cond)).scalar()
     if not ocid:
         raise HTTPException(404, "Concurso no encontrado")
     return ocid
 
 
 @router.get("/{nog}")
-def detail(nog: int, request: Request, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
+def detail(nog: str, request: Request, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
     ocid = _by_nog(conn, nog)
-    usage.note(request, nog=nog)
     base = hydrate(conn, [{"ocid": ocid}], user["id"])[0]
+    usage.note(request, nog=base["nog"])
     items = conn.execute(sa.select(tender_item).where(tender_item.c.ocid == ocid).order_by(tender_item.c.idx)).mappings().all()
     return {
         **base,
@@ -69,7 +71,7 @@ def detail(nog: int, request: Request, user=Depends(require(Perm.SEARCH)), conn=
 
 
 @router.get("/{nog}/similar")
-def similar(nog: int, status: str = Query("awarded"), limit: int = 12, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
+def similar(nog: str, status: str = Query("awarded"), limit: int = 12, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
     ocid = _by_nog(conn, nog)
     vec = conn.execute(sa.select(tender.c.embedding).where(tender.c.ocid == ocid)).scalar()
     if vec is None:
@@ -81,12 +83,12 @@ def similar(nog: int, status: str = Query("awarded"), limit: int = 12, user=Depe
 
 
 @router.get("/{nog}/price-comparables")
-def comparables(nog: int, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
+def comparables(nog: str, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
     return price_comparables(conn, _by_nog(conn, nog))
 
 
 @router.get("/{nog}/competitors")
-def competitors(nog: int, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
+def competitors(nog: str, user=Depends(require(Perm.SEARCH)), conn=Depends(get_conn)):
     """Quién suele ganar en la misma clase UNSPSC y con la misma entidad compradora."""
     ocid = _by_nog(conn, nog)
     t = conn.execute(sa.select(tender.c.unspsc_main, tender.c.buyer_name).where(tender.c.ocid == ocid)).first()
